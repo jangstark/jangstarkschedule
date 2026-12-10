@@ -368,6 +368,17 @@
             .legend-items::-webkit-scrollbar { display: block; height: 6px; }
             .legend-items::-webkit-scrollbar-thumb { background: var(--line); border-radius: 3px; }
         }
+
+        /* 일정 일괄 삭제 */
+        .del-row { display: flex; gap: 8px; margin-bottom: 8px; }
+        .del-row select { flex: 1; min-width: 0; }
+        .btn-danger { flex-shrink: 0; height: 44px; padding: 0 12px; border: 1px solid var(--danger); border-radius: 8px; background: var(--danger-soft); color: var(--danger); font-family: inherit; font-size: 0.8rem; font-weight: 800; cursor: pointer; }
+        .btn-danger:disabled { opacity: 0.45; cursor: not-allowed; }
+        .del-scope { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin: 2px 0 8px; font-size: 0.8rem; color: var(--text-2); }
+        .del-scope label { display: inline-flex; align-items: center; gap: 4px; font-weight: 600; cursor: pointer; }
+        .undo-toast { display: none; position: fixed; left: 50%; bottom: calc(var(--tabbar-h, 0px) + 16px); transform: translateX(-50%); z-index: 4600; align-items: center; gap: 12px; padding: 10px 14px; border-radius: 12px; background: var(--navy); color: #fff; font-size: 0.85rem; font-weight: 700; box-shadow: var(--shadow-lg); white-space: nowrap; }
+        .undo-toast.show { display: flex; }
+        .undo-toast button { padding: 4px 6px; border: none; background: none; color: #93c5fd; font-family: inherit; font-size: 0.85rem; font-weight: 800; cursor: pointer; }
     </style>
 </head>
 <body>
@@ -466,8 +477,26 @@
                     <div class="config-hint">🔒 메모는 이 기기에만 저장되고 서버나 다른 사람에게 공유되지 않아요. 앱 데이터를 지우면 사라지니, 필요하면 엑셀 백업(메모 열 포함)을 이용하세요.</div>
                 </div>
 
+                <div class="config-group">
+                    <label>4. 일정 삭제 (일자 · 조 단위)</label>
+                    <div class="del-row">
+                        <select id="delDateSel" aria-label="삭제할 날짜"></select>
+                        <button type="button" class="btn-danger" id="btnDelDate">이 날짜 전체 삭제</button>
+                    </div>
+                    <div class="del-row">
+                        <select id="delCrewSel" aria-label="삭제할 조"></select>
+                        <button type="button" class="btn-danger" id="btnDelCrew">이 조 전체 삭제</button>
+                    </div>
+                    <div class="del-scope">
+                        <span>조 삭제 범위:</span>
+                        <label><input type="radio" name="delScope" value="all" checked> 모든 날짜</label>
+                        <label><input type="radio" name="delScope" value="date"> 위에서 고른 날짜만</label>
+                    </div>
+                    <div class="config-hint">삭제하면 모든 사용자에게서 사라져요. 삭제 직후 잠깐 [되돌리기]를 쓸 수 있어요.</div>
+                </div>
+
                 <div class="config-group" style="margin-bottom: 0;">
-                    <label>4. 데이터 전체 초기화</label>
+                    <label>5. 데이터 전체 초기화</label>
                     <button class="btn-clear-modal" id="btnClearDataModal">🗑️ 클라우드 데이터 초기화</button>
                 </div>
             </div>
@@ -695,6 +724,7 @@
         </div>
     </div>
 
+    <div class="undo-toast" id="undoToast" role="status"><span id="undoText">0건 삭제됨</span><button type="button" id="btnUndo">되돌리기</button></div>
     <div class="loading-pill" id="loadingPill" role="status" aria-live="polite"><span class="spinner"></span><span id="loadingText">불러오는 중...</span></div>
 
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
@@ -950,6 +980,7 @@
             initTimePicker();
             initAuthGate();
             initLegendDrag();
+            initDeleteTools();
             document.getElementById('btnDownloadSample').addEventListener('click', downloadSampleExcel);
             document.getElementById('btnBackupExcel').addEventListener('click', backupToExcel);
             document.getElementById('btnInstallApp').addEventListener('click', installApp);
@@ -1447,6 +1478,91 @@
             }, { passive: false });
         }
 
+        // ===== 일정 일괄 삭제 (일자 단위 / 조 단위) + 되돌리기 =====
+        let _undoBuf = null, _undoTimer = null;
+
+        function refreshDeleteTools(reset) {
+            const dSel = document.getElementById('delDateSel');
+            const cSel = document.getElementById('delCrewSel');
+            if (!dSel || !cSel) return;
+            const dateCnt = {}, crewCnt = {};
+            rawTableData.forEach(i => { dateCnt[i.date] = (dateCnt[i.date] || 0) + 1; crewCnt[i.crew] = (crewCnt[i.crew] || 0) + 1; });
+            const dates = Object.keys(dateCnt).sort();
+            const crews = Object.keys(crewCnt).sort((a, b) => a.localeCompare(b, 'ko'));
+            const wantD = reset ? document.getElementById('dateSelect').value : dSel.value;
+            const wantC = reset ? (selectedCrewFilter !== 'ALL' ? selectedCrewFilter : '') : cSel.value;
+            const fill = (sel, keys, cnt, want) => {
+                sel.innerHTML = '';
+                keys.forEach(k => { const o = document.createElement('option'); o.value = k; o.textContent = `${k} · ${cnt[k]}건`; sel.appendChild(o); });
+                if (want && keys.includes(want)) sel.value = want;
+            };
+            fill(dSel, dates, dateCnt, wantD);
+            fill(cSel, crews, crewCnt, wantC);
+            const scope = document.querySelector('input[name="delScope"]:checked').value;
+            const nDate = dateCnt[dSel.value] || 0;
+            const nCrew = rawTableData.filter(i => i.crew === cSel.value && (scope === 'all' || i.date === dSel.value)).length;
+            const bD = document.getElementById('btnDelDate'), bC = document.getElementById('btnDelCrew');
+            bD.textContent = `이 날짜 전체 삭제 (${nDate}건)`; bD.disabled = !nDate;
+            bC.textContent = `이 조 전체 삭제 (${nCrew}건)`; bC.disabled = !nCrew;
+        }
+
+        function deleteItemsBulk(predicate, title) {
+            const targets = rawTableData.filter(predicate);
+            if (!targets.length) { alert('삭제할 일정이 없습니다.'); return; }
+            if (!confirm(`${title}\n일정 ${targets.length}건을 삭제합니다.\n모든 사용자에게서 사라지며, 삭제 직후 잠깐 [되돌리기]를 쓸 수 있어요.\n계속할까요?`)) return;
+
+            _undoBuf = { items: targets.slice(), memos: targets.map(i => ({ item: i, text: i.memo || '' })) };
+            rawTableData = rawTableData.filter(i => !predicate(i));
+            targets.forEach(i => setLocalMemo(i, ''));
+            if (selectedCrewFilter !== 'ALL' && !rawTableData.some(i => i.crew === selectedCrewFilter)) selectedCrewFilter = 'ALL';
+
+            const remembered = document.getElementById('dateSelect').value;
+            document.getElementById('configModal').style.display = 'none';
+            refreshDataState(remembered);
+            backgroundSaveToCloud(rawTableData);
+            showUndoToast(targets.length);
+        }
+
+        function showUndoToast(n) {
+            document.getElementById('undoText').textContent = `${n}건 삭제됨`;
+            document.getElementById('undoToast').classList.add('show');
+            clearTimeout(_undoTimer);
+            _undoTimer = setTimeout(hideUndoToast, 15000);
+        }
+        function hideUndoToast() {
+            document.getElementById('undoToast').classList.remove('show');
+            clearTimeout(_undoTimer);
+            _undoBuf = null;
+        }
+        function undoDelete() {
+            const buf = _undoBuf;
+            if (!buf) return;
+            hideUndoToast();
+            rawTableData = rawTableData.concat(buf.items);
+            buf.memos.forEach(m => { m.item.memo = m.text; setLocalMemo(m.item, m.text); });
+            refreshDataState(document.getElementById('dateSelect').value);
+            backgroundSaveToCloud(rawTableData);
+        }
+
+        function initDeleteTools() {
+            const upd = () => refreshDeleteTools(false);
+            document.getElementById('delDateSel').addEventListener('change', upd);
+            document.getElementById('delCrewSel').addEventListener('change', upd);
+            document.querySelectorAll('input[name="delScope"]').forEach(r => r.addEventListener('change', upd));
+            document.getElementById('btnDelDate').addEventListener('click', () => {
+                const d = document.getElementById('delDateSel').value;
+                deleteItemsBulk(i => i.date === d, `📅 ${d} 일정 전체 삭제`);
+            });
+            document.getElementById('btnDelCrew').addEventListener('click', () => {
+                const c = document.getElementById('delCrewSel').value;
+                const d = document.getElementById('delDateSel').value;
+                const scope = document.querySelector('input[name="delScope"]:checked').value;
+                if (scope === 'date') deleteItemsBulk(i => i.crew === c && i.date === d, `👥 '${c}' 조의 ${d} 일정 삭제`);
+                else deleteItemsBulk(i => i.crew === c, `👥 '${c}' 조의 모든 날짜 일정 삭제`);
+            });
+            document.getElementById('btnUndo').addEventListener('click', undoDelete);
+        }
+
         function initEventListeners() {
             const configModal = document.getElementById('configModal');
             const editModal = document.getElementById('editModal');
@@ -1462,6 +1578,7 @@
             document.getElementById('btnOpenModal').onclick = () => {
                 inputBranch.value = baseAddress;
                 updateSyncStatus();
+                refreshDeleteTools(true);
                 ensureXLSX().catch(() => {});
                 configModal.style.display = 'flex';
             };
