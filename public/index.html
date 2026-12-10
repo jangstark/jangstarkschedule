@@ -337,6 +337,37 @@
         .auth-error { min-height: 20px; margin: 8px 0 4px; font-size: 0.8rem; color: var(--danger); }
         .auth-card button { width: 100%; height: 46px; border: none; border-radius: 10px; background: var(--primary); color: #fff; font-family: inherit; font-size: 1rem; font-weight: 800; cursor: pointer; }
         .auth-card button:disabled { opacity: 0.6; }
+
+        /* 종별(정기/사용전) 색 구분 + 유형 */
+        .item-time.k-regular { background: #2563eb; color: #fff; }
+        .item-time.k-pre { background: #ea580c; color: #fff; }
+        .item-time.k-none { background: var(--surface-2); color: var(--text-2); border: 1px solid var(--line); }
+        .item-time.none { background: var(--surface-2); color: var(--text-3); border: 1px dashed var(--line); font-weight: 700; }
+        .item-tags { margin-top: 6px; display: flex; align-items: flex-start; gap: 6px; }
+        .kind-chip { flex-shrink: 0; padding: 2px 8px; border-radius: 999px; font-size: 0.72rem; font-weight: 800; line-height: 1.5; white-space: nowrap; }
+        .kind-chip.k-regular { background: #2563eb; color: #fff; }
+        .kind-chip.k-pre { background: #ea580c; color: #fff; }
+        .kind-chip.k-other { background: var(--surface-2); color: var(--text-2); border: 1px solid var(--line); }
+        .type-wrap { flex: 1; min-width: 0; }
+        .type-text { font-size: 0.78rem; line-height: 1.45; color: var(--text-2); word-break: keep-all; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+        .type-text.open { display: block; -webkit-line-clamp: unset; }
+        .type-more { margin-top: 2px; padding: 0; border: none; background: none; color: var(--primary-text); font-family: inherit; font-size: 0.74rem; font-weight: 800; cursor: pointer; }
+        .type-more[hidden] { display: none; }
+        .seq-marker-time.k-regular { background: #2563eb; color: #fff; border-color: #1d4ed8; }
+        .seq-marker-time.k-pre { background: #ea580c; color: #fff; border-color: #c2410c; }
+        .kind-legend { display: flex; gap: 10px; padding: 5px 9px; border-radius: 8px; background: var(--surface); color: var(--text); border: 1px solid var(--line); box-shadow: var(--shadow); font-size: 0.75rem; font-weight: 700; }
+        .kind-legend .k-dot { display: inline-block; width: 10px; height: 10px; margin-right: 4px; border-radius: 3px; vertical-align: -1px; }
+        .kind-legend .k-regular { background: #2563eb; } .kind-legend .k-pre { background: #ea580c; }
+        .config-group select { width: 100%; height: 44px; padding: 0 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface-2); color: var(--text); font-family: inherit; font-size: 16px; }
+
+        /* 조 칩: PC에서 마우스로 좌우 드래그 */
+        .legend-items { cursor: grab; user-select: none; -webkit-user-select: none; }
+        .legend-items.dragging { cursor: grabbing; }
+        @media (hover: hover) and (pointer: fine) {
+            .legend-items { scrollbar-width: thin; padding-bottom: 6px; }
+            .legend-items::-webkit-scrollbar { display: block; height: 6px; }
+            .legend-items::-webkit-scrollbar-thumb { background: var(--line); border-radius: 3px; }
+        }
     </style>
 </head>
 <body>
@@ -519,6 +550,14 @@
                     </div>
                 </div>
                 <div class="config-group">
+                    <label for="addItemKind">종별</label>
+                    <select id="addItemKind"><option value="">선택 안 함</option><option value="정기">정기</option><option value="사용전">사용전</option></select>
+                </div>
+                <div class="config-group">
+                    <label for="addItemType">유형</label>
+                    <textarea id="addItemType" placeholder="검사 유형 (길어도 괜찮아요)"></textarea>
+                </div>
+                <div class="config-group">
                     <label for="addItemMemo">메모 <span class="memo-private">🔒 이 기기에만 저장</span></label>
                     <textarea id="addItemMemo" placeholder="특이사항이나 메모를 입력하세요"></textarea>
                 </div>
@@ -612,6 +651,14 @@
                     </div>
                 </div>
                 <div class="config-group">
+                    <label for="editItemKind">종별</label>
+                    <select id="editItemKind"><option value="">선택 안 함</option><option value="정기">정기</option><option value="사용전">사용전</option></select>
+                </div>
+                <div class="config-group">
+                    <label for="editItemType">유형</label>
+                    <textarea id="editItemType" placeholder="검사 유형 (길어도 괜찮아요)"></textarea>
+                </div>
+                <div class="config-group">
                     <label for="editItemMemo">메모 <span class="memo-private">🔒 이 기기에만 저장</span></label>
                     <textarea id="editItemMemo" placeholder="특이사항이나 메모를 입력하세요"></textarea>
                 </div>
@@ -691,7 +738,10 @@
                 } else if (res.status === 401) {
                     err.textContent = '암호가 올바르지 않습니다.';
                 } else if (res.status === 500) {
-                    err.textContent = '서버 설정이 아직 끝나지 않았습니다. (환경 변수 확인)';
+                    const info = await res.json().catch(() => null);
+                    err.textContent = info && info.message
+                        ? `서버 설정 오류: ${info.message} (환경 변수를 등록한 뒤 새로 배포했는지 확인하세요)`
+                        : '서버 오류(500): Netlify 함수 로그를 확인해주세요.';
                 } else {
                     err.textContent = `서버 응답 오류 (${res.status})`;
                 }
@@ -775,6 +825,15 @@
         });
         map.addControl(new RouteFitControl());
         L.control.scale({ position: 'bottomright', imperial: false }).addTo(map);
+        const KindLegendControl = L.Control.extend({
+            options: { position: 'bottomleft' },
+            onAdd: function () {
+                const c = L.DomUtil.create('div', 'leaflet-control kind-legend');
+                c.innerHTML = '<span><i class="k-dot k-regular"></i>정기</span><span><i class="k-dot k-pre"></i>사용전</span>';
+                return c;
+            }
+        });
+        map.addControl(new KindLegendControl());
 
         L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
             maxZoom: 19,
@@ -890,6 +949,7 @@
             initMobileTabs();
             initTimePicker();
             initAuthGate();
+            initLegendDrag();
             document.getElementById('btnDownloadSample').addEventListener('click', downloadSampleExcel);
             document.getElementById('btnBackupExcel').addEventListener('click', backupToExcel);
             document.getElementById('btnInstallApp').addEventListener('click', installApp);
@@ -1109,7 +1169,8 @@
         }
 
         function openNaverMapNav(item) {
-            let endName = encodeURIComponent(item.name);
+            // 목적지 이름은 상호명이 아니라 주소 기준 (주소가 비어 있을 때만 상호명 사용)
+            let endName = encodeURIComponent(String(item.address || item.name || '').trim());
             let endLat = item.lat;
             let endLng = item.lng;
 
@@ -1187,17 +1248,19 @@
             try { await ensureXLSX(); } catch (e) { alert('엑셀 라이브러리를 불러오지 못했습니다. 네트워크를 확인해주세요.'); return; }
             const day = off => { const d = new Date(); d.setDate(d.getDate() + off); return localISODate(d); };
             const aoa = [
-                ['접수번호', '검사일자', '담당조', '주검사자', '검사시간', '장소명', '주소', '수전', '발전', '메모'],
-                ['00000001', day(0), '1조', '홍길동', '09:30', '서울시청', '서울특별시 중구 세종대로 110', '22900/1000', '380/500', '예제 데이터입니다'],
-                ['00000002', day(0), '1조', '홍길동', '13:00', '인천시청', '인천광역시 남동구 정각로 29', '380/300', '', ''],
-                ['00000003', day(1), '2조', '김철수', '10:00', '경기도청', '경기도 수원시 팔달구 효원로 1', '22900/2000', '380/500', '']
+                ['접수번호', '검사일자', '담당조', '주검사자', '검사시간', '종별', '유형', '장소명', '주소', '수전', '발전', '메모'],
+                ['00000001', day(0), '1조', '홍길동', '09:30', '정기검사', '자가용 전기설비 정기검사 - 특고압 수전, 옥상 태양광 발전설비 포함 (설비용량 1,000kW)', '서울시청', '서울특별시 중구 세종대로 110', '22900/1000', '380/500', '예제 데이터입니다'],
+                ['00000002', day(0), '1조', '홍길동', '13:00', '사용전검사', '신설 고압 수전설비 사용전검사', '인천시청', '인천광역시 남동구 정각로 29', '380/300', '', ''],
+                ['00000003', day(1), '2조', '김철수', '10:00', '정기검사', '저압 일반 전기설비 정기검사', '경기도청', '경기도 수원시 팔달구 효원로 1', '22900/2000', '380/500', '']
             ];
             const ws = XLSX.utils.aoa_to_sheet(aoa);
-            ws['!cols'] = [14, 12, 8, 10, 10, 24, 34, 14, 12, 22].map(w => ({ wch: w }));
+            ws['!cols'] = [14, 12, 8, 10, 10, 12, 40, 24, 34, 14, 12, 22].map(w => ({ wch: w }));
             const guide = XLSX.utils.aoa_to_sheet([
                 ['항목', '작성 방법'],
                 ['접수번호', '필수. 숫자 8자리(예: 00000001). 접수번호가 같은 기존 데이터는 다시 올려도 기존 내용이 유지됩니다. 엑셀에서 앞자리 0이 사라지면 셀 서식을 "텍스트"로 바꿔주세요.'],
                 ['검사일자', 'YYYY-MM-DD 또는 YYYY.MM.DD (오늘 기준 7일 이상 지난 날짜는 자동 삭제)'],
+                ['종별', '"정기" 또는 "사용전"이 들어간 글자로 적습니다. 예: 정기검사, 사용전검사. 카드와 지도의 시간 색이 달라집니다.'],
+                ['유형', '길어도 괜찮아요. 카드에는 2줄까지 보이고 "더보기"로 펼칠 수 있습니다.'],
                 ['수전 / 발전', '"전압/용량" 한 칸에 입력. 예: 22900/1000 → 22.9kV / 1000kW, 380/500 → 380V / 500kW'],
                 ['위도 / 경도', '선택 항목. 열을 추가하면 사용하고, 없으면 주소로 자동 변환합니다.'],
                 ['참고', '데이터는 첫 번째 시트(검사일정)에서만 읽습니다.']
@@ -1317,6 +1380,73 @@
             bindTimeField('edit');
         }
 
+        // ===== 종별(정기/사용전) · 유형 =====
+        // 종별 글자에 '사용전'이 있으면 사용전, '정기'가 있으면 정기로 구분 (그 외는 입력한 글자 그대로)
+        function normalizeKind(v) {
+            const s = String(v ?? '').trim();
+            if (!s) return '';
+            if (s.includes('사용전')) return '사용전';
+            if (s.includes('정기')) return '정기';
+            return s;
+        }
+        function kindCls(kind) { return kind === '사용전' ? 'k-pre' : (kind === '정기' ? 'k-regular' : ''); }
+        function kindColor(kind) { return kind === '사용전' ? '#ea580c' : (kind === '정기' ? '#2563eb' : '#64748b'); }
+        function setKindSelect(sel, value) {   // 정기/사용전 외의 기존 값도 잃지 않도록 임시 항목 추가
+            [...sel.querySelectorAll('option[data-extra]')].forEach(o => o.remove());
+            if (value && ![...sel.options].some(o => o.value === value)) {
+                const o = document.createElement('option');
+                o.value = value; o.textContent = value; o.setAttribute('data-extra', '1');
+                sel.appendChild(o);
+            }
+            sel.value = value || '';
+        }
+        // 긴 유형 글은 2줄까지만 보여주고 "더보기"로 펼침
+        function setupTypeToggles(root) {
+            root.querySelectorAll('.type-wrap').forEach(wrap => {
+                const text = wrap.querySelector('.type-text');
+                const btn = wrap.querySelector('.type-more');
+                const measurable = text.clientHeight > 0;
+                const isLong = measurable ? text.scrollHeight > text.clientHeight + 1 : text.textContent.length > 40;
+                if (!isLong) return;
+                btn.hidden = false;
+                btn.onclick = (e) => {
+                    e.stopPropagation();
+                    const open = text.classList.toggle('open');
+                    btn.textContent = open ? '접기' : '더보기';
+                };
+            });
+        }
+        // PC: 조 칩 줄을 마우스로 끌어서 / 휠로 좌우 이동
+        function initLegendDrag() {
+            const el = document.getElementById('legendContainer');
+            let down = false, moved = false, startX = 0, startLeft = 0;
+            const onMove = e => {
+                if (!down) return;
+                const dx = e.clientX - startX;
+                if (Math.abs(dx) > 4) { moved = true; el.classList.add('dragging'); }
+                if (moved) el.scrollLeft = startLeft - dx;
+            };
+            const onUp = () => {
+                down = false;
+                el.classList.remove('dragging');
+                window.removeEventListener('pointermove', onMove);
+                window.removeEventListener('pointerup', onUp);
+            };
+            el.addEventListener('pointerdown', e => {
+                if (e.pointerType !== 'mouse' || e.button !== 0) return;
+                down = true; moved = false; startX = e.clientX; startLeft = el.scrollLeft;
+                window.addEventListener('pointermove', onMove);
+                window.addEventListener('pointerup', onUp);
+            });
+            el.addEventListener('click', e => { if (moved) { e.stopPropagation(); e.preventDefault(); moved = false; } }, true);
+            el.addEventListener('wheel', e => {
+                if (el.scrollWidth > el.clientWidth && Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
+                    el.scrollLeft += e.deltaY;
+                    e.preventDefault();
+                }
+            }, { passive: false });
+        }
+
         function initEventListeners() {
             const configModal = document.getElementById('configModal');
             const editModal = document.getElementById('editModal');
@@ -1352,6 +1482,8 @@
                 document.getElementById('addItemGenVolt').value = '';
                 document.getElementById('addItemGenCap').value = '';
                 document.getElementById('addItemMemo').value = '';
+                document.getElementById('addItemKind').value = '';
+                document.getElementById('addItemType').value = '';
                 
                 const dateSelectVal = document.getElementById('dateSelect').value;
                 const isoDateStr = dotDateToInput(dateSelectVal) || localISODate();
@@ -1436,6 +1568,8 @@
                 const genVolt = formatVoltageInput(document.getElementById('addItemGenVolt').value.trim());
                 const genCap = formatCapacityInput(document.getElementById('addItemGenCap').value.trim());
                 const memo = document.getElementById('addItemMemo').value.trim();
+                const kind = normalizeKind(document.getElementById('addItemKind').value);
+                const inspType = document.getElementById('addItemType').value.trim();
                 const isoDate = hiddenAddDateInput.value;
 
                 if (!name) {
@@ -1473,6 +1607,8 @@
                     rxCap: rxCap,
                     genVolt: genVolt,
                     genCap: genCap,
+                    kind: kind,
+                    inspType: inspType,
                     memo: memo,
                     date: formattedDate,
                     originalIndex: rawTableData.length
@@ -1504,6 +1640,8 @@
                 const newGenVolt = formatVoltageInput(document.getElementById('editItemGenVolt').value.trim());
                 const newGenCap = formatCapacityInput(document.getElementById('editItemGenCap').value.trim());
                 const newMemo = document.getElementById('editItemMemo').value.trim();
+                const newKind = normalizeKind(document.getElementById('editItemKind').value);
+                const newType = document.getElementById('editItemType').value.trim();
                 
                 const dateValInput = hiddenDateInput.value;
                 const newDate = dateValInput ? parseDateString(isoDateToInput(dateValInput)) : '미정';
@@ -1529,6 +1667,8 @@
                 targetItem.genVolt = newGenVolt;
                 targetItem.genCap = newGenCap;
                 targetItem.memo = newMemo;
+                targetItem.kind = newKind;
+                targetItem.inspType = newType;
                 moveLocalMemo(oldMemoKey, targetItem);
                 targetItem.date = newDate;
 
@@ -1753,6 +1893,8 @@
                             rxCap: rx.cap,
                             genVolt: gen.volt,
                             genCap: gen.cap,
+                            kind: normalizeKind(pick('종별', '검사종별')),
+                            inspType: String(pick('유형', '검사유형')).trim(),
                             memo: String(pick('메모', '특이사항', 'Memo')).trim(),
                             date: dateVal,
                             originalIndex: merged.length
@@ -1951,15 +2093,15 @@
                 else if (/v$/i.test(volt)) vOut = num(volt);
                 return `${vOut}/${num(cap)}`;
             };
-            const rows = [['접수번호', '검사일자', '담당조', '주검사자', '검사시간', '장소명', '주소', '수전', '발전', '메모', '위도', '경도']];
+            const rows = [['접수번호', '검사일자', '담당조', '주검사자', '검사시간', '종별', '유형', '장소명', '주소', '수전', '발전', '메모', '위도', '경도']];
             [...rawTableData].sort((a, b) => String(a.date).localeCompare(String(b.date)) || String(a.time || '').localeCompare(String(b.time || '')))
                 .forEach(i => rows.push([
                     i.receiptNo || '', dotDateToInput(i.date) || '', i.crew || '', i.inspector === '-' ? '' : (i.inspector || ''),
-                    i.time || '', i.name || '', i.address || '', joinPower(i.rxVolt, i.rxCap), joinPower(i.genVolt, i.genCap),
+                    i.time || '', i.kind || '', i.inspType || '', i.name || '', i.address || '', joinPower(i.rxVolt, i.rxCap), joinPower(i.genVolt, i.genCap),
                     i.memo || '', i.lat ?? '', i.lng ?? ''
                 ]));
             const ws = XLSX.utils.aoa_to_sheet(rows);
-            ws['!cols'] = [14, 12, 8, 10, 10, 24, 34, 14, 12, 22, 11, 11].map(w => ({ wch: w }));
+            ws['!cols'] = [14, 12, 8, 10, 10, 10, 36, 24, 34, 14, 12, 22, 11, 11].map(w => ({ wch: w }));
             const wb = XLSX.utils.book_new();
             XLSX.utils.book_append_sheet(wb, ws, '검사일정');
             XLSX.writeFile(wb, `검사일정_백업_${localISODate()}.xlsx`);
@@ -2276,7 +2418,7 @@
                 ].filter(Boolean).join('');
                 card.innerHTML = `
                     <div class="item-top">
-                        <div class="item-time ${item.time ? '' : 'none'}">${item.time ? esc(item.time) : '시간미정'}</div>
+                        <div class="item-time ${item.time ? (kindCls(item.kind) || 'k-none') : 'none'}">${item.time ? esc(item.time) : '시간미정'}</div>
                         <div class="item-titlewrap"><div class="item-title"><span class="seq">${seq}</span>${esc(item.name)}</div></div>
                         <div class="card-actions">
                             <button type="button" class="icon-btn edit-btn" aria-label="수정" title="수정">✏️</button>
@@ -2284,6 +2426,7 @@
                         </div>
                     </div>
                     <div class="item-sub">${esc(item.address || '주소 정보 없음')}</div>
+                    ${(item.kind || item.inspType) ? `<div class="item-tags">${item.kind ? `<span class="kind-chip ${kindCls(item.kind) || 'k-other'}">${esc(item.kind)}</span>` : ''}${item.inspType ? `<div class="type-wrap"><div class="type-text">${esc(item.inspType)}</div><button type="button" class="type-more" hidden>더보기</button></div>` : ''}</div>` : ''}
                     <div class="item-info">${metaParts}</div>
                     <div class="item-info">
                         ${item.receiptNo ? `<span>🔖 <b>${esc(item.receiptNo)}</b></span>` : ''}
@@ -2326,7 +2469,7 @@
                 if (hasCoordinates) {
                     const seqIcon = L.divIcon({
                         className: 'seq-marker-container',
-                        html: `<div class="seq-marker-wrap"><div class="seq-marker-badge" style="background-color: ${color};">${seq}</div>${item.time ? `<div class="seq-marker-time">${esc(item.time)}</div>` : ''}</div>`,
+                        html: `<div class="seq-marker-wrap"><div class="seq-marker-badge" style="background-color: ${color};">${seq}</div>${item.time ? `<div class="seq-marker-time ${kindCls(item.kind) || 'k-none'}">${esc(item.time)}</div>` : ''}</div>`,
                         iconSize: [28, 28],
                         iconAnchor: [14, 14]
                     });
@@ -2345,6 +2488,8 @@
                                 <span style="color:#666; font-size:0.78rem;">${esc(item.address)}</span><br>
                                 <div style="margin-top:4px; font-size:0.80rem; color:#2d3748;">
                                     ${item.receiptNo ? `🔖: <b>${esc(item.receiptNo)}</b><br>` : ''}
+                                    ${item.kind ? `📋: <b style="color:${kindColor(item.kind)};">${esc(item.kind)}</b><br>` : ''}
+                                    ${item.inspType ? `<div style="margin:3px 0; padding:4px 6px; background:rgba(127,127,127,0.15); border-radius:4px; font-size:0.76rem; max-width:240px; word-break:keep-all; overflow-wrap:anywhere;">${esc(item.inspType)}</div>` : ''}
                                     👤: <b>${esc(item.inspector || '-')}</b><br>
                                     ⏱️: <b>${esc(item.time || '시간미정')}</b><br>
                                     ${travelInfoText ? `<span style="color:#dd6b20;"><b>${travelInfoText}</b></span><br>` : ''}
@@ -2369,6 +2514,7 @@
             }
 
             container.appendChild(frag);
+            setupTypeToggles(container);
 
             const crewGroups = {};
             dataList.forEach(item => {
@@ -2444,6 +2590,8 @@
             document.getElementById('editItemGenVolt').value = item.genVolt || '';
             document.getElementById('editItemGenCap').value = item.genCap || '';
             document.getElementById('editItemMemo').value = item.memo || '';
+            setKindSelect(document.getElementById('editItemKind'), item.kind || '');
+            document.getElementById('editItemType').value = item.inspType || '';
             
             const inputVal = dotDateToInput(item.date);
             document.getElementById('editItemDate').value = inputVal;
